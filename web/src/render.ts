@@ -31,8 +31,9 @@ export const LIGHT: Palette = {
   text: '#1d2329',
   muted: '#546e7a',
   bar: '#0288d1',
-  // A darker amber than the dark palette's: yellow is unreadable on a light card.
-  avg: '#b26a00',
+  // A dark amber, not the dark palette's yellow: small text on the light card
+  // needs 4.5:1, which this keeps even where the card shows a dark chart through.
+  avg: '#8f5400',
   grid: 'rgba(0, 0, 0, 0.18)',
   reference: 'rgba(29, 35, 41, 0.8)'
 }
@@ -109,14 +110,17 @@ export interface Frame {
 const FONT = "'Helvetica Neue', Arial, sans-serif"
 const AVG_GROWTH = 1.4
 const AVG_GAP = 8
+const STAT_GAP = 4
+const MIN_STRIP = 10
 
 export type MeasureText = (text: string, px: number, weight: string) => number
 
 /**
  * Font sizes of the minimum, average and maximum line. The average is bold
  * and up to AVG_GROWTH times the others, but never wider than the space
- * between the minimum and the maximum, so it can still be read on a dimmed
- * screen without crowding them.
+ * between the minimum and the maximum, and never more than maxGrowth pixels
+ * taller, so it can still be read on a dimmed screen without crowding them
+ * or the strip below.
  */
 export function statSizes(
   measure: MeasureText,
@@ -124,13 +128,14 @@ export function statSizes(
   avg: string,
   max: string,
   maxWidth: number,
-  size: number
+  size: number,
+  maxGrowth: number
 ): { statPx: number; avgPx: number } {
   const statPx = largestFitting(measure, `${min} ${avg} ${max}`, maxWidth, size, '')
   const side = Math.max(measure(min, statPx, ''), measure(max, statPx, ''))
   const avgRoom = maxWidth - 2 * side - 2 * AVG_GAP
   const avgPx = largestFitting(measure, avg, avgRoom, Math.round(size * AVG_GROWTH), '700')
-  return { statPx, avgPx: Math.max(statPx, avgPx) }
+  return { statPx, avgPx: Math.max(statPx, Math.min(avgPx, statPx + Math.max(0, maxGrowth))) }
 }
 
 function largestFitting(
@@ -194,9 +199,11 @@ export function draw(ctx: CanvasRenderingContext2D, width: number, height: numbe
     ctx.font = `${weight} ${px}px ${FONT}`
     return ctx.measureText(text).width
   }
-  const { statPx, avgPx } = statSizes(measure, f.min, f.avg, f.max, inner, small)
+  // Height the average may take without dropping the strip below its minimum.
+  const growthRoom = height - pad - (y + small + 2 * STAT_GAP) - MIN_STRIP
+  const { statPx, avgPx } = statSizes(measure, f.min, f.avg, f.max, inner, small, growthRoom)
   ctx.font = `${statPx}px ${FONT}`
-  y += avgPx + 4
+  y += avgPx + STAT_GAP
   ctx.textAlign = 'left'
   ctx.fillStyle = p.muted
   ctx.fillText(f.min, pad, y)
@@ -212,13 +219,13 @@ export function draw(ctx: CanvasRenderingContext2D, width: number, height: numbe
   ctx.font = `${tickPx}px 'Helvetica Neue', Arial, sans-serif`
   const ticks = timeTicks(f.windowMs)
   const gutter = Math.ceil(Math.max(...ticks.map((t) => ctx.measureText(t.label).width), 0)) + 3
-  const top = y + 4
+  const top = y + STAT_GAP
   const left = pad
   const right = width - pad - gutter
   const bottom = height - pad
   const stripH = bottom - top
   const stripW = right - left
-  if (stripH < 10 || stripW < 10) return
+  if (stripH < MIN_STRIP || stripW < MIN_STRIP) return
 
   ctx.strokeStyle = p.grid
   ctx.lineWidth = 1
