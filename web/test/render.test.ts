@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { timeTicks, valueAxis } from '../src/render.js'
+import { statSizes, timeTicks, valueAxis } from '../src/render.js'
+import type { MeasureText } from '../src/render.js'
 
 describe('timeTicks', () => {
   it('marks 10, 20 and 30 minutes on a 30 minute strip', () => {
@@ -33,5 +34,27 @@ describe('valueAxis', () => {
     const axis = valueAxis({ centre: 0, min: 0.9, max: 1.1, avg: 1, bands: [] }, 0.02, 1)
     expect(axis.lo).toBeCloseTo(0.89)
     expect(axis.hi).toBeCloseTo(1.11)
+  })
+})
+
+describe('statSizes', () => {
+  // Every glyph half the font size wide, a bold one a little wider.
+  const measure: MeasureText = (text, px, weight) =>
+    text.length * px * (weight === '700' ? 0.55 : 0.5)
+
+  it('enlarges the average where the strip is wide', () => {
+    expect(statSizes(measure, '4.1', '5.3', '6.8', 200, 12)).toEqual({ statPx: 12, avgPx: 17 })
+  })
+
+  it('keeps the average between the minimum and the maximum', () => {
+    const { statPx, avgPx } = statSizes(measure, '1013.2', '1015.8', '1018.4', 160, 12)
+    expect(avgPx).toBeGreaterThan(statPx)
+    const side = measure('1018.4', statPx, '')
+    expect(measure('1015.8', avgPx, '700')).toBeLessThanOrEqual(160 - 2 * side - 16)
+  })
+
+  it('never makes the average smaller than the minimum and maximum', () => {
+    const { statPx, avgPx } = statSizes(measure, '1013.2', '1015.8', '1018.4', 60, 12)
+    expect(avgPx).toBe(statPx)
   })
 })

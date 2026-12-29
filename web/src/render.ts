@@ -21,7 +21,7 @@ export const DAY: Palette = {
   text: '#e8edf2',
   muted: '#9fb3c4',
   bar: '#29b6f6',
-  avg: '#ef5350',
+  avg: '#fdd835',
   grid: 'rgba(255, 255, 255, 0.22)',
   reference: 'rgba(232, 237, 242, 0.85)'
 }
@@ -31,7 +31,8 @@ export const LIGHT: Palette = {
   text: '#1d2329',
   muted: '#546e7a',
   bar: '#0288d1',
-  avg: '#d32f2f',
+  // A darker amber than the dark palette's: yellow is unreadable on a light card.
+  avg: '#b26a00',
   grid: 'rgba(0, 0, 0, 0.18)',
   reference: 'rgba(29, 35, 41, 0.8)'
 }
@@ -105,6 +106,45 @@ export interface Frame {
   palette: Palette
 }
 
+const FONT = "'Helvetica Neue', Arial, sans-serif"
+const AVG_GROWTH = 1.4
+const AVG_GAP = 8
+
+export type MeasureText = (text: string, px: number, weight: string) => number
+
+/**
+ * Font sizes of the minimum, average and maximum line. The average is bold
+ * and up to AVG_GROWTH times the others, but never wider than the space
+ * between the minimum and the maximum, so it can still be read on a dimmed
+ * screen without crowding them.
+ */
+export function statSizes(
+  measure: MeasureText,
+  min: string,
+  avg: string,
+  max: string,
+  maxWidth: number,
+  size: number
+): { statPx: number; avgPx: number } {
+  const statPx = largestFitting(measure, `${min} ${avg} ${max}`, maxWidth, size, '')
+  const side = Math.max(measure(min, statPx, ''), measure(max, statPx, ''))
+  const avgRoom = maxWidth - 2 * side - 2 * AVG_GAP
+  const avgPx = largestFitting(measure, avg, avgRoom, Math.round(size * AVG_GROWTH), '700')
+  return { statPx, avgPx: Math.max(statPx, avgPx) }
+}
+
+function largestFitting(
+  measure: MeasureText,
+  text: string,
+  maxWidth: number,
+  size: number,
+  weight: string
+): number {
+  let px = size
+  while (px > 7 && measure(text, px, weight) > maxWidth) px--
+  return px
+}
+
 function fitText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -150,9 +190,13 @@ export function draw(ctx: CanvasRenderingContext2D, width: number, height: numbe
   ctx.fillText(f.value, width / 2, y)
 
   // Window minimum, average and maximum, the average in its line colour.
-  const statPx = fitText(ctx, `${f.min} ${f.avg} ${f.max}`, inner, small)
-  ctx.font = `${statPx}px 'Helvetica Neue', Arial, sans-serif`
-  y += statPx + 4
+  const measure: MeasureText = (text, px, weight) => {
+    ctx.font = `${weight} ${px}px ${FONT}`
+    return ctx.measureText(text).width
+  }
+  const { statPx, avgPx } = statSizes(measure, f.min, f.avg, f.max, inner, small)
+  ctx.font = `${statPx}px ${FONT}`
+  y += avgPx + 4
   ctx.textAlign = 'left'
   ctx.fillStyle = p.muted
   ctx.fillText(f.min, pad, y)
@@ -160,6 +204,7 @@ export function draw(ctx: CanvasRenderingContext2D, width: number, height: numbe
   ctx.fillText(f.max, width - pad, y)
   ctx.textAlign = 'center'
   ctx.fillStyle = p.avg
+  ctx.font = `700 ${avgPx}px ${FONT}`
   ctx.fillText(f.avg, width / 2, y)
 
   // The strip, with a gutter on the right for the time marks.
